@@ -50,8 +50,8 @@ class TestTopLevelStructure:
         assert "status" in spec
 
     def test_parameter_count(self, parameters):
-        assert len(parameters) == 232, (
-            f"Expected 232 parameters, got {len(parameters)}"
+        assert len(parameters) == 235, (
+            f"Expected 235 parameters, got {len(parameters)}"
         )
 
     def test_group_count(self, groups):
@@ -323,3 +323,86 @@ class TestFuelTankNumbering:
         assert all(p["id"] <= i < p["id"] + p["count"] and 0 <= x <= 255
                    for i, x in frames)
         assert fuel_tank_frame(1025)[1] == 256
+
+
+# -- Autopilot and flight director ---------------------------------------------
+
+# The mode names fix-gateway's autopilot keys carry (APLAT, APVERT), copied
+# verbatim from fix-gateway src/fixgw/autopilot_names.py on dev. 1240's value
+# tables are these lists numbered from 1, with 0 for none.
+LATERAL_MODES = ("ROL", "HDG", "TRK", "GPS", "VOR", "LOC", "BC", "LVL")
+VERTICAL_MODES = ("PIT", "ALT", "VS", "IAS", "VNAV", "GS", "GP", "LVL")
+
+UPSTREAM_268 = [
+    "b0 = Engage",
+    "b1 = Disconnect",
+    "b2 = VS Mode",
+    "b3 = Alt Hold Mode",
+    "b4 = Alt Select Mode",
+    "b5 = Heading Increment",
+    "b6 = Heading Decrement",
+]
+
+
+def _param(parameters, pid):
+    return next(x for x in parameters if x["id"] == pid)
+
+
+def _mode_table(remarks, label):
+    line = next(r for r in remarks if r.startswith(label + ": "))
+    pairs = [x.split(" = ") for x in line[len(label) + 2:].split(", ")]
+    return {int(n): name for n, name in pairs}
+
+
+class TestAutopilot:
+    """268, 1240, 402, 403 and 484 carry fix-gateway's autopilot keys.
+
+    Upstream has seven command bits on 268, indexes with no values on 1240,
+    and no selected heading or flight director command at all.
+    """
+
+    def test_268_keeps_upstream_bits(self, parameters):
+        assert _param(parameters, 268)["remarks"][:7] == UPSTREAM_268
+
+    def test_268_fills_the_word(self, parameters):
+        remarks = _param(parameters, 268)["remarks"]
+        bits = [r.split(" = ")[0] for r in remarks if r.startswith("b") and " = " in r[:6]]
+        assert bits == [f"b{n}" for n in range(16)]
+
+    def test_268_is_one_press_per_frame(self, parameters):
+        remarks = _param(parameters, 268)["remarks"]
+        assert any(r.startswith("One frame is one button press") for r in remarks)
+
+    @pytest.mark.parametrize("label, names", [
+        ("Lateral modes", LATERAL_MODES), ("Vertical modes", VERTICAL_MODES)])
+    def test_1240_modes_are_the_fix_names(self, parameters, label, names):
+        table = _mode_table(_param(parameters, 1240)["remarks"], label)
+        assert table == {0: "none", **{n + 1: m for n, m in enumerate(names)}}
+
+    @pytest.mark.parametrize("names", [LATERAL_MODES, VERTICAL_MODES])
+    def test_1240_armed_bits_cover_every_mode(self, names):
+        # armed mode n is bit 7 + n, so mode 8 is b15, the last bit of a WORD
+        assert 7 + len(names) == 15
+
+    def test_1240_index_unchanged(self, parameters):
+        p = _param(parameters, 1240)
+        assert (p["type"], p["index"]) == (
+            "WORD", "0=AP Mode, 1=Horizontal Mode, 2=Vertical Mode, 255=Status")
+
+    @pytest.mark.parametrize("fd, att", [(402, 384), (403, 385)])
+    def test_fd_command_matches_attitude(self, parameters, fd, att):
+        a, b = _param(parameters, fd), _param(parameters, att)
+        for k in ("type", "min", "max", "multiplier", "units"):
+            assert a[k] == b[k], k
+        assert b["remarks"][0] in a["remarks"]
+
+    def test_selected_heading_matches_selected_course(self, parameters):
+        a, b = _param(parameters, 484), _param(parameters, 457)
+        assert a["name"] == "Selected Heading"
+        for k in ("type", "min", "max", "multiplier", "units"):
+            assert a[k] == b[k], k
+
+    @pytest.mark.parametrize("pid", [268, 1240, 402, 403, 484])
+    def test_remarks_record_the_divergence(self, parameters, pid):
+        assert _param(parameters, pid)["remarks"][-1].startswith(
+            "Divergence from upstream")
