@@ -162,6 +162,22 @@
   <remarks>b4 = Alt Select Mode</remarks>
   <remarks>b5 = Heading Increment</remarks>
   <remarks>b6 = Heading Decrement</remarks>
+  <remarks>b7 = Flight Director</remarks>
+  <remarks>b8 = Yaw Damper</remarks>
+  <remarks>b9 = Level</remarks>
+  <remarks>b10 = Heading Mode</remarks>
+  <remarks>b11 = Track Mode</remarks>
+  <remarks>b12 = Nav Mode</remarks>
+  <remarks>b13 = Approach Mode</remarks>
+  <remarks>b14 = Airspeed Mode</remarks>
+  <remarks>b15 = VNAV Mode</remarks>
+  <remarks>One frame is one button press: set exactly one bit; pressing the same button again is a new frame</remarks>
+  <remarks>A press is a request, not a mode change: the autopilot decides, and answers on 1240</remarks>
+  <remarks>b2, b3 and b7 - b15 name a button; pressing it while its mode is on cancels that mode</remarks>
+  <remarks>The autopilot button is b0 while 1240 index 0 b0 is clear and b1 while it is set</remarks>
+  <remarks>b1 while 1240 index 255 b0 is set acknowledges the disconnect alert</remarks>
+  <remarks>A second control head sends on 269</remarks>
+  <remarks>Divergence from upstream: b7 - b15 and these rules are new; b0 - b6 are unchanged</remarks>
 </parameter>
 <parameter>
   <id>270</id>
@@ -671,6 +687,34 @@
   <remarks></remarks>
 </parameter>
 <parameter>
+  <id>402</id>
+  <count>1</count>
+  <name>Flight Director Pitch Command</name>
+  <type>INT</type>
+  <min>-90</min>
+  <max>90</max>
+  <units>0.01°</units>
+  <remarks>Commanded pitch attitude: absolute, not an error, same sense and scale as 384</remarks>
+  <remarks>Greater Than 0 = Nose Up</remarks>
+  <remarks>Sent by the autopilot while the flight director is on (1240 index 0 b1), at least every 0.5 s</remarks>
+  <remarks>A receiver treats 402 or 403 not heard for 1 s as no flight director command</remarks>
+  <remarks>Divergence from upstream: new parameter</remarks>
+</parameter>
+<parameter>
+  <id>403</id>
+  <count>1</count>
+  <name>Flight Director Roll Command</name>
+  <type>INT</type>
+  <min>-180</min>
+  <max>180</max>
+  <units>0.01°</units>
+  <remarks>Commanded roll attitude: absolute, not an error, same sense and scale as 385</remarks>
+  <remarks>Greater Than 0 = Right</remarks>
+  <remarks>Sent by the autopilot while the flight director is on (1240 index 0 b1), at least every 0.5 s</remarks>
+  <remarks>A receiver treats 402 or 403 not heard for 1 s as no flight director command</remarks>
+  <remarks>Divergence from upstream: new parameter</remarks>
+</parameter>
+<parameter>
   <id>448</id>
   <count>1</count>
   <name>VOR/LOC Deviation</name>
@@ -1025,6 +1069,19 @@
   <remarks>Needle deflection as a percentage of full scale; +/-100 = full-scale deflection</remarks>
   <remarks>Positive = needle above center (aircraft below the glideslope, fly up)</remarks>
   <remarks>Replaces 449, which is in degrees</remarks>
+</parameter>
+<parameter>
+  <id>484</id>
+  <count>1</count>
+  <name>Selected Heading</name>
+  <type>UINT</type>
+  <min>0</min>
+  <max>359.9</max>
+  <units>0.1°</units>
+  <remarks>The heading bug: the target heading for Heading mode (1240 index 1 mode 2)</remarks>
+  <remarks>Magnetic, the same reference as 389 Heading</remarks>
+  <remarks>Sent by the one node that holds the setting; other nodes change it with a Parameter Set Command</remarks>
+  <remarks>Divergence from upstream: new parameter</remarks>
 </parameter>
 <parameter>
   <id>512</id>
@@ -2130,7 +2187,21 @@
   <name>Auto Pilot / FD Mode</name>
   <type>WORD</type>
   <index>0=AP Mode, 1=Horizontal Mode, 2=Vertical Mode, 255=Status</index>
-  <remarks></remarks>
+  <remarks>Sent by the autopilot only; a control head never sends it</remarks>
+  <remarks>Index 0 (AP Mode): b0 = Autopilot engaged; b1 = Flight director on; b2 = Yaw damper engaged</remarks>
+  <remarks>Index 1 (Horizontal Mode): b0 - b7 = active lateral mode number; b8 - b15 = armed lateral modes</remarks>
+  <remarks>Lateral modes: 0 = none, 1 = ROL, 2 = HDG, 3 = TRK, 4 = GPS, 5 = VOR, 6 = LOC, 7 = BC, 8 = LVL</remarks>
+  <remarks>Index 2 (Vertical Mode): b0 - b7 = active vertical mode number; b8 - b15 = armed vertical modes</remarks>
+  <remarks>Vertical modes: 0 = none, 1 = PIT, 2 = ALT, 3 = VS, 4 = IAS, 5 = VNAV, 6 = GS, 7 = GP, 8 = LVL</remarks>
+  <remarks>Armed modes: bit 7 + n is set while mode n is armed (b8 = mode 1 ... b15 = mode 8)</remarks>
+  <remarks>Armed modes carry no order; a receiver lists them in mode-number order</remarks>
+  <remarks>Active mode is 0 while neither the autopilot nor the flight director is on</remarks>
+  <remarks>Index 255 (Status): b0 = Disconnect alert; b1 - b15 reserved, sent as 0</remarks>
+  <remarks>The disconnect alert is set on every autopilot disconnect and held until acknowledged with 268 b1</remarks>
+  <remarks>Every index is sent at least once a second, changed or not</remarks>
+  <remarks>A receiver treats an index not heard for 2 s as no autopilot data, never as the last value</remarks>
+  <remarks>Mode numbers never change meaning; a new mode takes the next unused number</remarks>
+  <remarks>Divergence from upstream: upstream defines the indexes but no values</remarks>
 </parameter>
 <parameter>
   <id>1280</id>

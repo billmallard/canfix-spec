@@ -54,5 +54,17 @@ and in the remarks of the parameter it affects.
   on 550 - 553 at index 0, which is what existing nodes already send.
   Tanks that share an identifier must be sent by the same node, by the rule
   above.
+* **Auto Pilot Commands, 268 - 269.**  Upstream defines b0 - b6.  The fork
+  adds b7 - b15 (Flight Director, Yaw Damper, Level, and the Heading, Track,
+  Nav, Approach, Airspeed and VNAV mode buttons) and says how a press is sent:
+  one frame per press, one bit per frame, and the autopilot decides.  b0 - b6
+  are unchanged.
+* **Auto Pilot / FD Mode, 1240.**  Upstream names the four indexes but gives
+  no values.  The fork defines them: engaged bits on index 0, the active and
+  armed lateral and vertical modes on indexes 1 and 2, and the disconnect
+  alert on index 255.
+* **Flight Director Pitch Command and Flight Director Roll Command, 402 and
+  403, and Selected Heading, 484.**  New parameters.  Upstream has none of
+  them.
 
 .. include:: parameter_list.rst

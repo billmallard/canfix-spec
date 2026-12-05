@@ -70,6 +70,7 @@ Auto Pilot Commands
 :Identifiers\:: 268 - 269 (0x10C - 0x10D)
 :Data Type\:: WORD
 :Range\:: Discrete Bits
+:FIX Id\:: APCMD,APCMDSEQ
 :Remarks\::
   | b0 = Engage
   | b1 = Disconnect
@@ -78,6 +79,22 @@ Auto Pilot Commands
   | b4 = Alt Select Mode
   | b5 = Heading Increment
   | b6 = Heading Decrement
+  | b7 = Flight Director
+  | b8 = Yaw Damper
+  | b9 = Level
+  | b10 = Heading Mode
+  | b11 = Track Mode
+  | b12 = Nav Mode
+  | b13 = Approach Mode
+  | b14 = Airspeed Mode
+  | b15 = VNAV Mode
+  | One frame is one button press: set exactly one bit; pressing the same button again is a new frame
+  | A press is a request, not a mode change: the autopilot decides, and answers on 1240
+  | b2, b3 and b7 - b15 name a button; pressing it while its mode is on cancels that mode
+  | The autopilot button is b0 while 1240 index 0 b0 is clear and b1 while it is set
+  | b1 while 1240 index 255 b0 is set acknowledges the disconnect alert
+  | A second control head sends on 269
+  | Divergence from upstream: b7 - b15 and these rules are new; b0 - b6 are unchanged
 
 VHF Control Commands
 ~~~~~~~~~~~~~~~~~~~~
@@ -632,6 +649,36 @@ Pressure Altitude
 :Units\:: ft
 :FIX Id\:: PALT
 
+Flight Director Pitch Command
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:Identifier\:: 402 (0x192)
+:Data Type\:: INT
+:Range\:: -90 to 90
+:Units\:: 0.01°
+:FIX Id\:: FDPITCH
+:Remarks\::
+  | Commanded pitch attitude: absolute, not an error, same sense and scale as 384
+  | Greater Than 0 = Nose Up
+  | Sent by the autopilot while the flight director is on (1240 index 0 b1), at least every 0.5 s
+  | A receiver treats 402 or 403 not heard for 1 s as no flight director command
+  | Divergence from upstream: new parameter
+
+Flight Director Roll Command
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:Identifier\:: 403 (0x193)
+:Data Type\:: INT
+:Range\:: -180 to 180
+:Units\:: 0.01°
+:FIX Id\:: FDROLL
+:Remarks\::
+  | Commanded roll attitude: absolute, not an error, same sense and scale as 385
+  | Greater Than 0 = Right
+  | Sent by the autopilot while the flight director is on (1240 index 0 b1), at least every 0.5 s
+  | A receiver treats 402 or 403 not heard for 1 s as no flight director command
+  | Divergence from upstream: new parameter
+
 
 High Priority Navigation Data
 -----------------------------
@@ -966,6 +1013,20 @@ Glideslope Deviation (Normalized)
   | Needle deflection as a percentage of full scale; +/-100 = full-scale deflection
   | Positive = needle above center (aircraft below the glideslope, fly up)
   | Replaces 449, which is in degrees
+
+Selected Heading
+~~~~~~~~~~~~~~~~
+
+:Identifier\:: 484 (0x1E4)
+:Data Type\:: UINT
+:Range\:: 0 to 359.9
+:Units\:: 0.1°
+:FIX Id\:: HEADBUG
+:Remarks\::
+  | The heading bug: the target heading for Heading mode (1240 index 1 mode 2)
+  | Magnetic, the same reference as 389 Heading
+  | Sent by the one node that holds the setting; other nodes change it with a Parameter Set Command
+  | Divergence from upstream: new parameter
 
 
 High Priority Engine / Aircraft System Data
@@ -2075,6 +2136,23 @@ Auto Pilot / FD Mode
 :Identifier\:: 1240 (0x4D8)
 :Data Type\:: WORD
 :Index\:: 0=AP Mode, 1=Horizontal Mode, 2=Vertical Mode, 255=Status
+:FIX Id\:: APENG,FDENG,YDENG,APLAT,APLATARM,APVERT,APVERTARM,APDISC
+:Remarks\::
+  | Sent by the autopilot only; a control head never sends it
+  | Index 0 (AP Mode): b0 = Autopilot engaged; b1 = Flight director on; b2 = Yaw damper engaged
+  | Index 1 (Horizontal Mode): b0 - b7 = active lateral mode number; b8 - b15 = armed lateral modes
+  | Lateral modes: 0 = none, 1 = ROL, 2 = HDG, 3 = TRK, 4 = GPS, 5 = VOR, 6 = LOC, 7 = BC, 8 = LVL
+  | Index 2 (Vertical Mode): b0 - b7 = active vertical mode number; b8 - b15 = armed vertical modes
+  | Vertical modes: 0 = none, 1 = PIT, 2 = ALT, 3 = VS, 4 = IAS, 5 = VNAV, 6 = GS, 7 = GP, 8 = LVL
+  | Armed modes: bit 7 + n is set while mode n is armed (b8 = mode 1 ... b15 = mode 8)
+  | Armed modes carry no order; a receiver lists them in mode-number order
+  | Active mode is 0 while neither the autopilot nor the flight director is on
+  | Index 255 (Status): b0 = Disconnect alert; b1 - b15 reserved, sent as 0
+  | The disconnect alert is set on every autopilot disconnect and held until acknowledged with 268 b1
+  | Every index is sent at least once a second, changed or not
+  | A receiver treats an index not heard for 2 s as no autopilot data, never as the last value
+  | Mode numbers never change meaning; a new mode takes the next unused number
+  | Divergence from upstream: upstream defines the indexes but no values
 
 
 Normal Priority Engine / Aircraft System Data
