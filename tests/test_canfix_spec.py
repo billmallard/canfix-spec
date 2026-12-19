@@ -50,8 +50,8 @@ class TestTopLevelStructure:
         assert "status" in spec
 
     def test_parameter_count(self, parameters):
-        assert len(parameters) == 235, (
-            f"Expected 235 parameters, got {len(parameters)}"
+        assert len(parameters) == 239, (
+            f"Expected 239 parameters, got {len(parameters)}"
         )
 
     def test_group_count(self, groups):
@@ -405,4 +405,114 @@ class TestAutopilot:
     @pytest.mark.parametrize("pid", [268, 1240, 402, 403, 484])
     def test_remarks_record_the_divergence(self, parameters, pid):
         assert _param(parameters, pid)["remarks"][-1].startswith(
+            "Divergence from upstream")
+
+
+# -- Transponder -----------------------------------------------------------------
+
+# XPDRMODE's enum, copied verbatim from fix-gateway
+# src/fixgw/config/database/transponder.yaml on dev (XPDR1, fix-gateway#604).
+# 1237 b0 - b2 carries these numbers unchanged, so the bridge needs no second
+# table (Architecture A5, AER-8341).
+XPDRMODE = {0: "OFF", 1: "STBY", 2: "ON", 3: "ALT", 4: "GND", 5: "TEST"}
+
+UPSTREAM_274 = ["b0 = IDENT", "b1 = ALT", "b2 = STBY", "b3 = VFR", "b4 = OFF",
+                "b5 = Squat"]
+
+PARAMETER_LIST = os.path.join(os.path.dirname(__file__), "..", "src",
+                              "parameter_list.rst")
+
+
+def _bits(remarks):
+    return {r.split(" = ")[0]: r.split(" = ", 1)[1]
+            for r in remarks if r[:1] == "b" and " = " in r[:6]}
+
+
+def _fix_ids(pid):
+    """The :FIX Id: line parameters.py writes for the block of identifier pid."""
+    with open(PARAMETER_LIST, encoding="utf-8") as f:
+        blocks = f.read().split("\n\n")
+    for i, b in enumerate(blocks):
+        if f":Identifier\\:: {pid} (" in b or f":Identifiers\\:: {pid} - " in b:
+            for line in b.splitlines():
+                if line.startswith(":FIX Id\\:: "):
+                    return line[len(":FIX Id\\:: "):].split(",")
+            return None
+    raise AssertionError(f"{pid} not in parameter_list.rst")
+
+
+class TestTransponder:
+    """274, 1236 and 308, 1237 - 1239 carry fix-gateway's transponder keys.
+
+    Upstream has six command bits on 274, a code on 1236 with no remarks, and
+    no code request, status, flight ID or reported altitude
+    (fix-gateway doc/transponder_control_spec.md section 7).
+    """
+
+    def test_274_keeps_upstream_bits(self, parameters):
+        assert _param(parameters, 274)["remarks"][:6] == UPSTREAM_274
+
+    def test_274_adds_on_and_gnd(self, parameters):
+        p = _param(parameters, 274)
+        assert (p["type"], p["count"]) == ("BYTE", 2)
+        assert _bits(p["remarks"]) == {
+            "b0": "IDENT", "b1": "ALT", "b2": "STBY", "b3": "VFR", "b4": "OFF",
+            "b5": "Squat", "b6": "ON", "b7": "GND"}
+
+    def test_274_is_one_press_per_frame(self, parameters):
+        remarks = _param(parameters, 274)["remarks"]
+        assert any(r.startswith("One frame is one button press") for r in remarks)
+        assert any("never toggle" in r for r in remarks)
+
+    def test_1236_digit_order_and_range(self, parameters):
+        p = _param(parameters, 1236)
+        assert p["type"] == "USHORT[4]"
+        remarks = p["remarks"] or []
+        assert ("Byte 0 = thousands digit, byte 1 = hundreds, byte 2 = tens, "
+                "byte 3 = units: 1200 is 1, 2, 0, 0") in remarks
+        assert any(r.startswith("Each digit is 0 - 7") for r in remarks)
+
+    def test_code_request_is_shaped_as_1236(self, parameters):
+        req, code = _param(parameters, 308), _param(parameters, 1236)
+        assert req["name"] == "Transponder Code Request"
+        assert (req["type"], req["count"]) == (code["type"], 2)
+        assert any(r.startswith("One frame is one request") for r in req["remarks"])
+
+    def test_status_carries_xpdrmode_unchanged(self, parameters):
+        p = _param(parameters, 1237)
+        assert (p["name"], p["type"]) == ("Transponder Status", "BYTE")
+        line = next(r for r in p["remarks"] if r.startswith("b0 - b2 = mode: "))
+        table = {int(n): m for n, m in
+                 (x.split(" = ") for x in line[len("b0 - b2 = mode: "):].split(", "))}
+        assert table == XPDRMODE
+        assert max(XPDRMODE) < 2 ** 3          # fits b0 - b2
+
+    def test_status_bits(self, parameters):
+        bits = _bits(_param(parameters, 1237)["remarks"])
+        assert [bits[f"b{n}"].split(":")[0] for n in range(3, 8)] == [
+            "Replying", "IDENT period running", "ADS-B Out transmitting",
+            "Transponder fault", "ADS-B Out fault"]
+
+    def test_flight_id_is_two_indexes_of_four(self, parameters):
+        p = _param(parameters, 1238)
+        assert (p["name"], p["type"]) == ("Transponder Flight ID", "CHAR[4]")
+        assert p["index"] == "0=Characters 1 - 4, 1=Characters 5 - 8"
+
+    def test_reported_altitude_is_not_pressure_altitude(self, parameters):
+        p, palt = _param(parameters, 1239), _param(parameters, 401)
+        assert p["name"] == "Transponder Reported Altitude"
+        assert (p["type"], p["units"]) == (palt["type"], palt["units"])
+        assert (p["min"], p["max"]) == ("-1,000", "126,700")
+        assert any(r.startswith("Not 401 Pressure Altitude") for r in p["remarks"])
+
+    @pytest.mark.parametrize("pid, keys", [
+        (274, ["XPDRCMD"]), (308, ["XPDRCMD"]), (1236, ["XPDRCODE"]),
+        (1237, ["XPDRMODE", "XPDRREPLY", "XPDRIDENT", "XPDRADSB"]),
+        (1238, ["XPDRFLTID"]), (1239, ["XPDRALT"])])
+    def test_fix_ids(self, pid, keys):
+        assert _fix_ids(pid) == keys
+
+    @pytest.mark.parametrize("pid", [274, 1236, 308, 1237, 1238, 1239])
+    def test_remarks_record_the_divergence(self, parameters, pid):
+        assert (_param(parameters, pid)["remarks"] or [""])[-1].startswith(
             "Divergence from upstream")

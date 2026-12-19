@@ -127,6 +127,7 @@ Transponder Commands
 :Identifiers\:: 274 - 275 (0x112 - 0x113)
 :Data Type\:: BYTE
 :Range\:: Discrete Bits
+:FIX Id\:: XPDRCMD
 :Remarks\::
   | b0 = IDENT
   | b1 = ALT
@@ -134,6 +135,18 @@ Transponder Commands
   | b3 = VFR
   | b4 = OFF
   | b5 = Squat
+  | b6 = ON
+  | b7 = GND
+  | One frame is one button press: set exactly one of b0 - b4, b6 and b7; pressing the same button again is a new frame
+  | A press is a request, not a mode change: the transponder decides, and answers on 1236 and 1237
+  | b1, b2, b4, b6 and b7 each select a mode and never toggle one: ALT while in ALT stays in ALT
+  | ON replies without altitude (Mode A); GND is the transponder's ground mode
+  | b0 starts an IDENT period; a second press is a second period, and the transponder decides whether it restarts the first
+  | b3 sets the VFR code configured in the transponder itself
+  | b5 is not a button press and keeps its upstream meaning
+  | A code is asked for on 308; a flight ID is set with Parameter Set Commands on 1238
+  | A second control head sends on 275
+  | Divergence from upstream: b6, b7 and these rules are new; b0 - b5 are unchanged
 
 Starter / Magneto Commands
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -305,6 +318,22 @@ Generic Analog Control (High Priority)
 :FIX Id\:: CTLANL
 :Remarks\::
   | User Defined
+
+Transponder Code Request
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+:Identifiers\:: 308 - 309 (0x134 - 0x135)
+:Data Type\:: USHORT[4]
+:FIX Id\:: XPDRCMD
+:Remarks\::
+  | Sent by a control head: asks the transponder to set this code
+  | Byte order and digit range as 1236: 1200 is 1, 2, 0, 0
+  | One frame is one request: asking for the code already set sets it again
+  | A request is never the code: the transponder answers on 1236
+  | The transponder refuses a request with a digit above 7 and never clamps one
+  | No special code is refused: 7500, 7600 and 7700 are asked for like any other code
+  | A second control head sends on 309
+  | Divergence from upstream: new parameter
 
 
 High Priority Measured Positions
@@ -2129,6 +2158,65 @@ Transponder Code
 
 :Identifier\:: 1236 (0x4D4)
 :Data Type\:: USHORT[4]
+:FIX Id\:: XPDRCODE
+:Remarks\::
+  | Sent by the transponder: the code it is set to, never a request (requests are on 308)
+  | Byte 0 = thousands digit, byte 1 = hundreds, byte 2 = tens, byte 3 = units: 1200 is 1, 2, 0, 0
+  | Each digit is 0 - 7; a receiver treats a frame with a digit above 7 as no valid code
+  | Sent at least once a second, changed or not
+  | A receiver treats 1236 not heard for 2 s as no transponder data, never as the last value
+  | Divergence from upstream: upstream gives no digit order, range or sending rules
+
+Transponder Status
+~~~~~~~~~~~~~~~~~~
+
+:Identifier\:: 1237 (0x4D5)
+:Data Type\:: BYTE
+:FIX Id\:: XPDRMODE,XPDRREPLY,XPDRIDENT,XPDRADSB
+:Remarks\::
+  | Sent by the transponder only; a control head never sends it
+  | b0 - b2 = mode: 0 = OFF, 1 = STBY, 2 = ON, 3 = ALT, 4 = GND, 5 = TEST
+  | Mode numbers never change meaning; 6 and 7 are unused, and a new mode takes the next unused number
+  | ON replies without altitude (Mode A); GND is the ground mode, whether asked for or chosen by the transponder itself
+  | b3 = Replying
+  | b4 = IDENT period running
+  | b5 = ADS-B Out transmitting
+  | b6 = Transponder fault: every value on 1236 - 1239 is then failed, and the transponder sets the Failure bit on each
+  | b7 = ADS-B Out fault: b5 is then not valid
+  | Sent at least once a second, changed or not
+  | A receiver treats 1237 not heard for 2 s as no transponder data, never as the last value
+  | Divergence from upstream: new parameter
+
+Transponder Flight ID
+~~~~~~~~~~~~~~~~~~~~~
+
+:Identifier\:: 1238 (0x4D6)
+:Data Type\:: CHAR[4]
+:Index\:: 0=Characters 1 - 4, 1=Characters 5 - 8
+:FIX Id\:: XPDRFLTID
+:Remarks\::
+  | The flight ID (aircraft identification) the transponder is transmitting, up to 8 characters
+  | Upper-case letters A - Z and digits 0 - 9, left-aligned, padded with spaces (0x20); all spaces is no flight ID
+  | Sent by the transponder, index 0 then index 1 back to back, at least once a second
+  | A receiver takes a new flight ID only from an index 1 that follows an index 0, never half of one
+  | A receiver treats 1238 not heard for 2 s as no transponder data, never as the last value
+  | A control head changes it with two Parameter Set Commands to the transponder, index 0 then index 1; the transponder sets the flight ID when index 1 arrives
+  | Divergence from upstream: new parameter
+
+Transponder Reported Altitude
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:Identifier\:: 1239 (0x4D7)
+:Data Type\:: DINT
+:Range\:: -1,000 to 126,700
+:Units\:: ft
+:FIX Id\:: XPDRALT
+:Remarks\::
+  | The pressure altitude the transponder is transmitting, in its 100 ft steps
+  | Not 401 Pressure Altitude, the air data value it was encoded from; a receiver never shows one in place of the other
+  | Sent by a transponder that exposes it, at least once a second; one that does not sends nothing on 1239
+  | A receiver treats 1239 not heard for 2 s as no reported altitude, never as the last value
+  | Divergence from upstream: new parameter
 
 Auto Pilot / FD Mode
 ~~~~~~~~~~~~~~~~~~~~

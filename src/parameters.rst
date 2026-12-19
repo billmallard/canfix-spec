@@ -66,5 +66,15 @@ and in the remarks of the parameter it affects.
 * **Flight Director Pitch Command and Flight Director Roll Command, 402 and
   403, and Selected Heading, 484.**  New parameters.  Upstream has none of
   them.
+* **Transponder Commands, 274 - 275.**  Upstream defines b0 - b5.  The fork
+  adds b6 (ON) and b7 (GND) and says how a press is sent: one frame per
+  press, one bit per frame, each mode bit an absolute selection, and the
+  transponder decides.  b0 - b5 are unchanged.
+* **Transponder Code, 1236.**  Upstream gives the type and no remarks.  The
+  fork defines the digit order (thousands first), the 0 - 7 range, and how
+  often the transponder sends it.
+* **Transponder Code Request, 308 - 309, Transponder Status, 1237,
+  Transponder Flight ID, 1238, and Transponder Reported Altitude, 1239.**
+  New parameters.  Upstream has none of them.
 
 .. include:: parameter_list.rst
